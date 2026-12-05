@@ -18,6 +18,7 @@ export interface Options {
 
 export type Route =
     | { kind: 'docs' }
+    | { kind: 'stats' }
     | { kind: 'static'; label?: string; message: string; color?: string; options: Options }
     | { kind: 'live'; fallbackLabel: string; load: (ctx: Context) => Promise<BadgeData>; options: Options }
     | { kind: 'icons'; ids: string[]; theme: IconTheme; perLine: number }
@@ -81,6 +82,7 @@ export function parseRoute(url: URL): Route {
     const query = url.searchParams;
 
     if (!parts.length) return { kind: 'docs' };
+    if (parts[0] === 'stats' && parts.length === 1) return { kind: 'stats' };
 
     if (parts[0] === 'badge' && parts.length >= 2 && parts.length <= 4) {
         const [label, message, color] = parts.length === 2 ? [undefined, parts[1]!, undefined] : [parts[1], parts[2]!, parts[3]];

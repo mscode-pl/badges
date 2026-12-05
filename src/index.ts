@@ -1,15 +1,17 @@
 import { UpstreamError, type BadgeData, type Context, type Fetcher } from './adapters/types';
-import { docsPage } from './docs';
 import { findIcon } from './icons/registry';
 import type { Icon } from './icons/types';
 import { renderBadge } from './render/badge';
 import { named, parseColor } from './render/colors';
 import { renderIconRow } from './render/icons';
+import { docsPage } from './pages/docs';
+import { statsPage } from './pages/stats';
 import { parseRoute, type Options } from './routes';
+import { trackUsage, type UsageEnv } from './usage';
 
 export { ViewCounter } from './views';
 
-export interface Env {
+export interface Env extends UsageEnv {
     GITHUB_TOKEN?: string;
     CF_VERSION_METADATA?: { id: string };
     VIEWS?: DurableObjectNamespace;
@@ -49,14 +51,24 @@ const globalFetch: Fetcher = (url, init) => fetch(url, init);
 export async function handle(request: Request, env: Env, fetcher: Fetcher = globalFetch): Promise<Response> {
     const url = new URL(request.url);
     const route = parseRoute(url);
+    // wrangler dev hands the Worker the custom domain over http; snippets must always carry the public https URL.
+    const origin = url.hostname === 'localhost' || url.hostname === '127.0.0.1' ? url.origin : `https://${url.host}`;
 
     switch (route.kind) {
         case 'docs':
-            // wrangler dev hands the Worker the custom domain over http; snippets must always carry the public https URL.
-            const origin = url.hostname === 'localhost' || url.hostname === '127.0.0.1' ? url.origin : `https://${url.host}`;
             return new Response(docsPage(origin), {
                 headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300' },
             });
+
+        case 'stats':
+            try {
+                return new Response(await statsPage(origin, env, fetcher), {
+                    headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=60, s-maxage=600' },
+                });
+            } catch (error) {
+                console.error('stats failed', String(error));
+                return new Response('Usage stats are unavailable right now.', { status: 503, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
+            }
 
         case 'static': {
             const color = parseColor(route.options.color ?? route.color);
@@ -105,25 +117,31 @@ export default {
         if (request.method !== 'GET' && request.method !== 'HEAD') {
             return new Response('Method not allowed', { status: 405, headers: { allow: 'GET, HEAD' } });
         }
-        const cache = await caches.open('badges');
-        // Keyed by deploy version, so badges drawn by older code drop out after every deploy.
-        const version = env.CF_VERSION_METADATA?.id ?? 'dev';
-        const key = new Request(`${request.url}${request.url.includes('?') ? '&' : '?'}__v=${version}`);
-        const hit = await cache.match(key);
-        if (hit) return hit;
-
-        let response: Response;
-        try {
-            response = await handle(request, env);
-        } catch (error) {
-            console.error('render failed', request.url, String(error));
-            const body = renderBadge({ label: 'badge', message: 'error', color: named.inactive!, theme: 'light', style: 'flat' });
-            return new Response(body, { status: 500, headers: { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'no-store' } });
-        }
-        const cacheable = !response.headers.get('cache-control')?.includes('no-store');
-        if (response.ok && cacheable && response.headers.get('content-type')?.startsWith('image/svg+xml')) {
-            ctx.waitUntil(cache.put(key, response.clone()));
-        }
+        const response = await serve(request, env, ctx);
+        trackUsage(env.USAGE, request, response.status);
         return response;
     },
 } satisfies ExportedHandler<Env>;
+
+async function serve(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const cache = await caches.open('badges');
+    // Keyed by deploy version, so badges drawn by older code drop out after every deploy.
+    const version = env.CF_VERSION_METADATA?.id ?? 'dev';
+    const key = new Request(`${request.url}${request.url.includes('?') ? '&' : '?'}__v=${version}`);
+    const hit = await cache.match(key);
+    if (hit) return hit;
+
+    let response: Response;
+    try {
+        response = await handle(request, env);
+    } catch (error) {
+        console.error('render failed', request.url, String(error));
+        const body = renderBadge({ label: 'badge', message: 'error', color: named.inactive!, theme: 'light', style: 'flat' });
+        return new Response(body, { status: 500, headers: { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'no-store' } });
+    }
+    const cacheable = !response.headers.get('cache-control')?.includes('no-store');
+    if (response.ok && cacheable) {
+        ctx.waitUntil(cache.put(key, response.clone()));
+    }
+    return response;
+}

@@ -4,6 +4,10 @@ import { decodeSegment, parseRoute } from '../src/routes';
 const route = (path: string) => parseRoute(new URL(`https://badges.mscode.pl${path}`));
 
 describe('parseRoute', () => {
+    it('serves the usage page', () => {
+        expect(route('/stats')).toEqual({ kind: 'stats' });
+    });
+
     it('serves the docs page at the root', () => {
         expect(route('/')).toEqual({ kind: 'docs' });
     });

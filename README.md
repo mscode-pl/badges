@@ -84,6 +84,8 @@ pnpm deploy     # needs a Cloudflare account
 
 Set `GITHUB_TOKEN` with `wrangler secret put GITHUB_TOKEN` to lift the GitHub API rate limit. A token with no scopes is enough for public repositories.
 
+Every request is counted in the Analytics Engine dataset `badges_usage` (no IPs, no cookies) and shown at [`/stats`](https://badges.mscode.pl/stats). The page needs two secrets: `STATS_ACCOUNT_ID` and `STATS_TOKEN`, an API token with Account Analytics Read.
+
 To add icons, edit the list in `scripts/build-icons.mjs` and run `pnpm icons`. `pnpm banner` redraws the README banners from the live service.
 
 ## License

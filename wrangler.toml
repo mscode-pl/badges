@@ -12,6 +12,11 @@ type = "Data"
 globs = ["**/*.ttf", "**/*.woff"]
 fallthrough = false
 
+[[rules]]
+type = "Text"
+globs = ["**/*.css"]
+fallthrough = false
+
 [[durable_objects.bindings]]
 name = "VIEWS"
 class_name = "ViewCounter"
@@ -25,3 +30,10 @@ binding = "CF_VERSION_METADATA"
 
 [observability]
 enabled = true
+
+[[analytics_engine_datasets]]
+binding = "USAGE"
+dataset = "badges_usage"
+
+[build]
+command = "pnpm css"
